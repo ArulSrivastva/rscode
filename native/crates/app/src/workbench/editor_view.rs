@@ -57,7 +57,7 @@ use crate::editor::folding::FoldDecoration;
 use crate::editor::whitespace::whitespace_marks;
 use crate::multi_diff_editor::MULTI_DIFF_EDITOR_SCHEME;
 use crate::theme::ThemeKind;
-use crate::workbench::editor_options::{COLUMN_SELECTION, CURSOR_STYLE, DOUBLE_CLICK_SELECTS_BLOCK, GUIDES_BRACKET_PAIRS, GUIDES_BRACKET_PAIRS_HORIZONTAL, GUIDES_HIGHLIGHT_ACTIVE_BRACKET_PAIR, GUIDES_HIGHLIGHT_ACTIVE_INDENTATION, GUIDES_INDENTATION, MOUSE_WHEEL_ZOOM, MULTI_CURSOR_MODIFIER, OVERTYPE_CURSOR_STYLE, RENDER_CONTROL_CHARACTERS, RENDER_WHITESPACE, ROUNDED_SELECTION};
+use crate::workbench::editor_options::{COLUMN_SELECTION, CURSOR_STYLE, DOUBLE_CLICK_SELECTS_BLOCK, GUIDES_BRACKET_PAIRS, GUIDES_BRACKET_PAIRS_HORIZONTAL, GUIDES_HIGHLIGHT_ACTIVE_BRACKET_PAIR, GUIDES_HIGHLIGHT_ACTIVE_INDENTATION, GUIDES_INDENTATION, MOUSE_WHEEL_ZOOM, MULTI_CURSOR_MODIFIER, OVERTYPE_CURSOR_STYLE, RENDER_CONTROL_CHARACTERS, RENDER_WHITESPACE, ROUNDED_SELECTION, SCROLL_BEYOND_LAST_LINE};
 
 /// The editor font when neither `editor.fontFamily` nor the platform's monospace families name an installed family
 /// (`font_info.rs` `first_installed`), and of the widgets that do not read it yet.
@@ -1485,6 +1485,7 @@ impl Workbench {
         // diffEditorItemTemplate.ts: a multi diff file's editor has no scrollbars or shadow, only the decorations
         // ruler (`handleMouseWheel: false`), the list scrolls it.
         let in_multi_diff = self.editors.multi_diff_side(model_id).is_some();
+        let scroll_beyond_last_line = !in_multi_diff && editor.scrolls_beyond_last_line() && self.editor_option(editor, &SCROLL_BEYOND_LAST_LINE);
         self.editor_accessibility(div().id(("text-area", editor.model_id as usize)), editor, window)
             .debug_selector(move || format!("text-area-{model_id}"))
             .flex_1()
@@ -1569,7 +1570,7 @@ impl Workbench {
                     move |bounds, window, cx| {
                         let (width, height) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
                         let pixel_ratio = window.scale_factor();
-                        let minimap = minimap_enabled.then(|| minimap_info(width, height, metrics.content_left(), metrics.char_width, metrics.line_height, view_line_count, pixel_ratio, vertical_scrollbar_width, minimap_settings.layout));
+                        let minimap = minimap_enabled.then(|| minimap_info(width, height, metrics.content_left(), metrics.char_width, metrics.line_height, view_line_count, pixel_ratio, vertical_scrollbar_width, scroll_beyond_last_line, minimap_settings.layout));
                         // The margin and content right of a left minimap: pointer positions count from there.
                         let shift = px(minimap.as_ref().map_or(0., |minimap| minimap.margin_shift() as f32));
                         area_left.set(f32::from(bounds.left() + shift));
@@ -1838,8 +1839,10 @@ impl Workbench {
         self.minimap.info = minimap;
         // A reveal waits for the focused editor's layout, not one an unfocused editor drawn before it.
         let reveal = if self.editors.drawn.is_none() { self.editors.reveal_after_layout.take() } else { None };
+        let scroll_beyond_last_line = self.editors.active().is_some_and(|editor| self.editor_option(editor, &SCROLL_BEYOND_LAST_LINE));
         let rewrapped = self.configure_word_wrap();
         let editor = self.editors.active_mut().expect("laid out only with an editor open");
+        editor.scroll_beyond_last_line = scroll_beyond_last_line;
         if let Some(line) = reveal {
             editor.reveal_range(line, line, VerticalReveal::CenterIfOutsideViewport, viewport);
         }
@@ -3174,7 +3177,7 @@ impl Workbench {
         // diffEditorItemTemplate.ts: a multi diff file's editor has `overviewRulerBorder: false` and `scrollBeyondLastLine: false`.
         let in_multi_diff = self.editors.multi_diff_side(editor.model_id).is_some();
         // simpleCommentEditor.ts, referencesWidget.ts and testResultsOutput.ts also set `scrollBeyondLastLine: false`.
-        let scroll_beyond_last_line = !in_multi_diff && !is_comment_input(editor) && editor.peek_preview.is_none() && editor.document().scheme != crate::testing::TEST_DATA_SCHEME;
+        let scroll_beyond_last_line = !in_multi_diff && editor.scrolls_beyond_last_line() && self.editor_option(editor, &SCROLL_BEYOND_LAST_LINE);
         let border = self.theme.color("editorOverviewRuler.border").filter(|_| !in_multi_diff);
         let background = self.overview_ruler_background(editor);
         // editorOptions.ts `computeLayout`: the overview ruler is as wide as the vertical scrollbar.

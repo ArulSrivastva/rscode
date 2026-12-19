@@ -71,11 +71,24 @@ pub enum VerticalReveal {
 }
 
 impl OpenEditor {
+    /// Whether `scrollBeyondLastLine` applies to this editor (`viewLayout.ts` `_getContentHeight`).
+    pub fn scrolls_beyond_last_line(&self) -> bool {
+        // walkThroughPart.ts `getEditorOptions`, simpleCommentEditor.ts, referencesWidget.ts, testResultsOutput.ts and cellEditorOptions.ts set scrollBeyondLastLine false.
+        self.scroll_beyond_last_line
+            && self.peek_preview.is_none()
+            && !matches!(
+                self.document().scheme.as_str(),
+                crate::workbench::walkthrough_part::SNIPPET_SCHEME
+                    | crate::workbench::comments::INPUT_SCHEME
+                    | crate::testing::TEST_DATA_SCHEME
+                    | crate::notebook::CELL_SCHEME
+            )
+    }
+
     /// `_getContentHeight` with `scrollBeyondLastLine`, at least the viewport.
     pub fn scroll_height(&self, viewport: Viewport) -> f32 {
         let lines = self.line_top(self.view_line_count(), viewport);
-        // walkThroughPart.ts `getEditorOptions`, simpleCommentEditor.ts, referencesWidget.ts, testResultsOutput.ts and cellEditorOptions.ts set scrollBeyondLastLine false.
-        if self.peek_preview.is_some() || matches!(self.document().scheme.as_str(), crate::workbench::walkthrough_part::SNIPPET_SCHEME | crate::workbench::comments::INPUT_SCHEME | crate::testing::TEST_DATA_SCHEME | crate::notebook::CELL_SCHEME) {
+        if !self.scrolls_beyond_last_line() {
             return viewport.height.max(lines);
         }
         viewport.height.max(lines + (viewport.height - viewport.line_height).max(0.))
@@ -408,6 +421,16 @@ mod tests {
         assert_eq!(editor.visible_lines(VIEWPORT), 99..100);
         editor.set_scroll(27., 0., VIEWPORT);
         assert_eq!(editor.visible_lines(VIEWPORT), 1..22);
+    }
+
+    #[test]
+    fn does_not_scroll_past_the_last_line_when_scroll_beyond_last_line_is_off() {
+        let mut editor = editor_with(&"x\n".repeat(99));
+        editor.scroll_beyond_last_line = false;
+        assert_eq!(editor.scroll_height(VIEWPORT), 100. * 18.);
+        editor.set_scroll(1e9, 0., VIEWPORT);
+        assert_eq!(editor.scroll.top, 100. * 18. - 360.);
+        assert_eq!(editor.visible_lines(VIEWPORT), 80..100);
     }
 
     #[test]
