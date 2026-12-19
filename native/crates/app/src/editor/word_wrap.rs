@@ -636,24 +636,29 @@ impl OpenEditor {
         (moved, if was_at_edge { 0 } else { visible - moved_visible }, moved_end)
     }
 
-    /// `cursorUp`/`cursorDown` with wrapped lines.
-    pub(super) fn move_vertically_in_view(&mut self, down: bool, select: bool) {
+    /// `cursorUp`/`cursorDown`/`cursorPageUp`/`cursorPageDown` with wrapped lines.
+    pub(super) fn move_vertically_in_view_by(&mut self, down: bool, select: bool, count: usize) {
         let mut selections = Vec::new();
         let mut leftovers = Vec::new();
         let mut row_ends = Vec::new();
         for (index, &selection) in self.selections.iter().enumerate() {
-            let (anchor_leftover, head_leftover) = self.leftover(index);
-            let (from, from_end) = match (select || selection.is_empty(), down) {
+            let (anchor_leftover, mut head_leftover) = self.leftover(index);
+            let (mut from, mut from_end) = match (select || selection.is_empty(), down) {
                 (true, _) => (selection.head, self.head_at_row_end(index)),
                 (false, false) => (selection.start(), false),
                 (false, true) => (selection.end(), false),
             };
-            let (head, leftover, row_end) = self.vertical_in_view(from, from_end, head_leftover, down);
-            if row_end {
-                row_ends.push(head);
+            for _ in 0..count {
+                let (next, leftover, row_end) = self.vertical_in_view(from, from_end, head_leftover, down);
+                from = next;
+                head_leftover = leftover;
+                from_end = row_end;
             }
-            selections.push(selection.moved(head, select));
-            leftovers.push((if select { anchor_leftover } else { leftover }, leftover));
+            if from_end {
+                row_ends.push(from);
+            }
+            selections.push(selection.moved(from, select));
+            leftovers.push((if select { anchor_leftover } else { head_leftover }, head_leftover));
         }
         self.set_cursor_states(selections, leftovers);
         let heads: Vec<_> = self.selections.iter().map(|selection| (selection.head, if down && !row_ends.contains(&selection.head) { usize::MAX } else { 0 })).collect();

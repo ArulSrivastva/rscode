@@ -14,6 +14,10 @@ pub const IDS: &[&str] = &[
     "editor.action.focusPreviousCursor",
     "removeSecondaryCursors",
     "cancelSelection",
+    "cursorPageUp",
+    "cursorPageUpSelect",
+    "cursorPageDown",
+    "cursorPageDownSelect",
     "cursorColumnSelectLeft",
     "cursorColumnSelectRight",
     "cursorColumnSelectUp",
@@ -62,6 +66,22 @@ pub fn run(editor: &mut OpenEditor, command: &str, viewport: Viewport) -> Option
         "editor.action.focusPreviousCursor" => editor.focus_next_cursor(false),
         "removeSecondaryCursors" => return editor.remove_secondary_cursors(),
         "cancelSelection" => return editor.cancel_selection(),
+        "cursorPageUp" => {
+            editor.move_vertically_by(false, false, page_size);
+            Reveal::Position(editor.selections[0].head)
+        }
+        "cursorPageUpSelect" => {
+            editor.move_vertically_by(false, true, page_size);
+            Reveal::Position(editor.selections[0].head)
+        }
+        "cursorPageDown" => {
+            editor.move_vertically_by(true, false, page_size);
+            Reveal::Position(editor.selections[0].head)
+        }
+        "cursorPageDownSelect" => {
+            editor.move_vertically_by(true, true, page_size);
+            Reveal::Position(editor.selections[0].head)
+        }
         "cursorColumnSelectLeft" => editor.column_select_horizontally(false),
         "cursorColumnSelectRight" => editor.column_select_horizontally(true),
         "cursorColumnSelectUp" => editor.column_select_vertically(false, 1),
@@ -91,5 +111,34 @@ mod tests {
                 assert!(run(editor, id, viewport).is_some(), "{id}");
             }
         }
+    }
+
+    #[test]
+    fn cursor_page_up_and_down_move_by_page_size() {
+        let languages = crate::languages::Languages::new(&[]);
+        let text = (0..60).map(|i| format!("line {i}")).collect::<Vec<_>>().join("\n");
+        let document = TextDocument::from_bytes("file", std::path::Path::new("/a.txt"), text.as_bytes(), None, &languages, &crate::default_settings().lock().unwrap());
+        let mut group = EditorGroup::default();
+        group.open(document, false);
+        let viewport = Viewport { height: 20. * 18., line_height: 18., ..group.viewport };
+        let page = viewport.page_size();
+        assert_eq!(page, 18);
+        let editor = group.active_mut().unwrap();
+
+        assert_eq!(run(editor, "cursorPageDown", viewport), Some(Reveal::Position(crate::editor::Position::new(18, 0))));
+        assert_eq!(editor.selections[0].head.line, 18);
+
+        assert_eq!(run(editor, "cursorPageDownSelect", viewport), Some(Reveal::Position(crate::editor::Position::new(36, 0))));
+        assert_eq!(editor.selections[0].anchor.line, 18);
+        assert_eq!(editor.selections[0].head.line, 36);
+
+        assert_eq!(run(editor, "cursorPageUp", viewport), Some(Reveal::Position(crate::editor::Position::new(0, 0))));
+        assert_eq!(editor.selections[0].anchor.line, 0);
+        assert_eq!(editor.selections[0].head.line, 0);
+
+        editor.selections[0] = crate::editor::Selection::caret(crate::editor::Position::new(30, 0));
+        assert_eq!(run(editor, "cursorPageUpSelect", viewport), Some(Reveal::Position(crate::editor::Position::new(12, 0))));
+        assert_eq!(editor.selections[0].anchor.line, 30);
+        assert_eq!(editor.selections[0].head.line, 12);
     }
 }

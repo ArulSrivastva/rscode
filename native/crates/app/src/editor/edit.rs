@@ -276,8 +276,17 @@ impl OpenEditor {
 
     /// `cursorUp`/`cursorDown`: from a selection's start or end, keeping the visible column through short lines.
     pub fn move_vertically(&mut self, down: bool, select: bool) {
+        self.move_vertically_by(down, select, 1);
+    }
+
+    /// `cursorUp`/`cursorDown`/`cursorPageUp`/`cursorPageDown`: moves each cursor vertically by `count` view lines,
+    /// keeping the visible column through short lines.
+    pub fn move_vertically_by(&mut self, down: bool, select: bool, count: usize) {
+        if count == 0 {
+            return;
+        }
         if self.wraps() {
-            return self.move_vertically_in_view(down, select);
+            return self.move_vertically_in_view_by(down, select, count);
         }
         let tab_size = self.document().indentation.tab_size;
         let hidden = self.folding.hidden().to_vec();
@@ -285,12 +294,19 @@ impl OpenEditor {
         let mut heads_past = (0..self.selections.len()).map(|index| self.head_past_injections(index)).collect::<Vec<_>>().into_iter();
         self.move_cursors(select, |lines, selection, leftover| {
             let head_past = heads_past.next().expect("one past count per cursor");
-            let (from, past) = match (select || selection.is_empty(), down) {
+            let (mut pos, mut past) = match (select || selection.is_empty(), down) {
                 (true, _) => (selection.head, head_past),
                 (false, false) => (selection.start(), if selection.start() == selection.head { head_past } else { 0 }),
                 (false, true) => (selection.end(), if selection.end() == selection.head { head_past } else { 0 }),
             };
-            cursor::vertical_over_injections(lines, &injected, &hidden, from, past, leftover, down, tab_size)
+            let mut leftover = leftover;
+            for _ in 0..count {
+                let (next_pos, next_leftover) = cursor::vertical_over_injections(lines, &injected, &hidden, pos, past, leftover, down, tab_size);
+                pos = next_pos;
+                leftover = next_leftover;
+                past = if down { usize::MAX } else { 0 };
+            }
+            (pos, leftover)
         });
         self.set_heads_past_all_injections(down);
     }
